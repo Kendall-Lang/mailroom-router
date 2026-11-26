@@ -1,0 +1,945 @@
+<title>Mailroom Router</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Semi+Condensed:wght@600;700&family=JetBrains+Mono:wght@500;700&display=swap">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<style>
+/* Layout: one-column phone app. Sticky header with batch stats, scrolling view, fixed bottom tab bar, bottom sheets for detail. */
+:root{
+  --bg:#EDF0F4; --surface:#FFFFFF; --sunk:#E2E7EE; --ink:#121A26; --muted:#586476; --line:#D2D9E2;
+  --accent:#1E4FD6; --accent-ink:#FFFFFF;
+  --ok:#157A3C; --warn:#A65A00; --bad:#B42318;
+  --svc-anytime:#0E7C72; --svc-ipostal:#6D3FD9; --svc-postscan:#C2410C; --svc-none:#6B7686;
+  --f-ui:"Barlow",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --f-display:"Barlow Semi Condensed","Barlow",system-ui,sans-serif;
+  --f-mono:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;
+  --r:10px; --nav-h:64px;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#0E141C; --surface:#161E29; --sunk:#1E2835; --ink:#E6ECF3; --muted:#93A1B3; --line:#2A3646;
+  --accent:#7EA2FF; --accent-ink:#0A1220; --ok:#4ADE80; --warn:#F5B451; --bad:#F87171;
+  --svc-anytime:#3CCFBF; --svc-ipostal:#B59AFF; --svc-postscan:#FF9A62; --svc-none:#93A1B3;
+  color-scheme:dark;
+}}
+:root[data-theme="dark"]{
+  --bg:#0E141C; --surface:#161E29; --sunk:#1E2835; --ink:#E6ECF3; --muted:#93A1B3; --line:#2A3646;
+  --accent:#7EA2FF; --accent-ink:#0A1220; --ok:#4ADE80; --warn:#F5B451; --bad:#F87171;
+  --svc-anytime:#3CCFBF; --svc-ipostal:#B59AFF; --svc-postscan:#FF9A62; --svc-none:#93A1B3;
+  color-scheme:dark;
+}
+html,body{height:100%}
+body{background:var(--bg);color:var(--ink);font-family:var(--f-ui);font-size:15px;line-height:1.4;-webkit-tap-highlight-color:transparent}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:10;background:var(--surface)}
+*{box-sizing:border-box}
+button,input,select,textarea{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.vh{position:absolute!important;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.mono{font-family:var(--f-mono);font-variant-numeric:tabular-nums}
+.muted{color:var(--muted)}
+.wrap{padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));max-width:720px;margin:0 auto}
+
+/* header */
+.top{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--surface);border-bottom:1px solid var(--line)}
+.top .wrap{display:flex;align-items:center;gap:12px;padding-block:10px}
+.brand{font-family:var(--f-display);font-weight:700;font-size:20px;letter-spacing:.01em;margin:0;flex:1;min-width:0}
+.brand small{display:block;font-family:var(--f-ui);font-weight:500;font-size:12px;color:var(--muted);letter-spacing:0}
+.stats{display:flex;gap:14px;text-align:right}
+.stat b{display:block;font-family:var(--f-display);font-size:20px;line-height:1;font-variant-numeric:tabular-nums}
+.stat span{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+
+main{padding-bottom:calc(var(--nav-h) + env(safe-area-inset-bottom,0px) + 24px)}
+section.view{display:flex;flex-direction:column;gap:14px;padding-block:14px}
+h2{font-family:var(--f-display);font-weight:700;font-size:18px;margin:0;text-wrap:balance}
+h3{font-family:var(--f-display);font-weight:700;font-size:17px;margin:0}
+.label{font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.spacer{flex:1}
+
+/* banners */
+.banner{border:1px solid var(--line);background:var(--sunk);border-radius:var(--r);padding:10px 12px;font-size:14px}
+.banner.warn{border-color:color-mix(in srgb,var(--warn) 45%,var(--line));background:color-mix(in srgb,var(--warn) 10%,var(--surface))}
+
+/* buttons */
+.btn{appearance:none;border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:9px 13px;font-weight:600;font-size:14px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;min-height:40px;text-decoration:none;color:var(--ink)}
+.btn:active{transform:translateY(1px)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.btn.ghost{background:transparent}
+.btn.danger{color:var(--bad)}
+.btn.danger[data-armed]{background:var(--bad);border-color:var(--bad);color:#fff}
+.btn:disabled{opacity:.5;cursor:default}
+.btn.sm{min-height:32px;padding:5px 10px;font-size:13px}
+.btn svg{width:18px;height:18px;flex:none}
+
+/* capture panel */
+.capture{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.cap-btn{display:flex;flex-direction:column;align-items:flex-start;justify-content:space-between;gap:18px;min-height:118px;padding:14px;border-radius:14px;cursor:pointer;border:1px solid var(--line);background:var(--surface);user-select:none}
+.cap-btn.main{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.cap-btn svg{width:30px;height:30px}
+.cap-btn b{font-family:var(--f-display);font-size:20px;line-height:1.1;display:block}
+.cap-btn span{font-size:13px;opacity:.85}
+.cap-btn:active{transform:scale(.985)}
+.manual{display:flex;gap:8px}
+.manual input{flex:1;min-width:0}
+.tip{font-size:13px;color:var(--muted);margin:0}
+
+input[type=text],input[type=search],input[type=url],input:not([type]),select,textarea{border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:9px 11px;min-height:40px;width:100%}
+textarea{min-height:84px;resize:vertical}
+.field{display:flex;flex-direction:column;gap:4px}
+.field > span{font-size:13px;font-weight:600}
+.field small{color:var(--muted);font-size:12px}
+
+/* queue */
+.queue{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:var(--r);background:var(--sunk);font-size:14px}
+.queue .bar{flex:1;height:6px;border-radius:3px;background:var(--line);overflow:hidden;min-width:60px}
+.queue .bar i{display:block;height:100%;background:var(--accent);transition:width .3s}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--accent);animation:pulse 1s infinite alternate;flex:none}
+@keyframes pulse{to{opacity:.25}}
+@media (prefers-reduced-motion: reduce){.dot{animation:none}.queue .bar i{transition:none}}
+
+/* mail card */
+.list{display:flex;flex-direction:column;gap:8px}
+.mail{display:grid;grid-template-columns:auto 1fr;gap:0;background:var(--surface);border:1px solid var(--line);border-radius:var(--r);overflow:hidden;cursor:pointer;text-align:left;padding:0;width:100%}
+.mail.example{cursor:default;opacity:.8;border-style:dashed}
+.bin{--svc:var(--svc-none);width:56px;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:6px;padding:10px 0;background:color-mix(in srgb,var(--svc) 14%,var(--surface));color:var(--svc);font-family:var(--f-mono);font-weight:700;font-size:12px;letter-spacing:.04em}
+.bin .thumb{width:40px;height:40px;border-radius:6px;object-fit:cover;background:var(--sunk);border:1px solid var(--line)}
+.mail .body{padding:10px 12px;display:flex;flex-direction:column;gap:3px;min-width:0}
+.mid{font-family:var(--f-mono);font-weight:700;font-size:17px;letter-spacing:.03em;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.mid .pend{font-family:var(--f-ui);font-size:15px;color:var(--warn)}
+.line2{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:14px}
+.line3{font-size:13px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chip{--svc:var(--svc-none);display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:700;background:color-mix(in srgb,var(--svc) 15%,var(--surface));color:var(--svc);white-space:nowrap}
+.pill{display:inline-flex;align-items:center;padding:1px 7px;border-radius:4px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;border:1px solid currentColor}
+.pill.ok{color:var(--ok)} .pill.warn{color:var(--warn)} .pill.bad{color:var(--bad)} .pill.mute{color:var(--muted)}
+.svc-anytime{--svc:var(--svc-anytime)} .svc-ipostal{--svc:var(--svc-ipostal)} .svc-postscan{--svc:var(--svc-postscan)}
+.boxno{font-family:var(--f-mono);font-weight:700}
+
+/* review */
+.rev{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:12px;display:grid;grid-template-columns:84px 1fr;gap:12px}
+.rev img,.rev .noimg{width:84px;height:84px;border-radius:8px;object-fit:cover;background:var(--sunk);border:1px solid var(--line);cursor:zoom-in}
+.rev .noimg{display:flex;align-items:center;justify-content:center;font-size:11px;color:var(--muted);cursor:default}
+.rev .info{display:flex;flex-direction:column;gap:4px;min-width:0}
+.rev .reason{font-size:13px;color:var(--warn);font-weight:600}
+.cands{grid-column:1/-1;display:flex;flex-direction:column;gap:6px}
+.cand{display:flex;align-items:center;gap:8px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);cursor:pointer;text-align:left;width:100%;min-height:46px}
+.cand:active{background:var(--sunk)}
+.cand .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px}
+
+/* routes */
+.route{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);overflow:hidden}
+.route header{padding:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;border-bottom:1px solid var(--line)}
+.route header .count{font-family:var(--f-display);font-size:26px;font-weight:700;line-height:1;font-variant-numeric:tabular-nums}
+.route .actions{padding:10px 12px;display:flex;gap:6px;flex-wrap:wrap;border-bottom:1px solid var(--line);background:var(--bg)}
+.rtable{width:100%;border-collapse:collapse;font-size:13px}
+.rtable td{padding:7px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+.rtable tr:last-child td{border-bottom:0}
+.rtable td:first-child{white-space:nowrap}
+.tblwrap{overflow-x:auto}
+.empty{padding:14px 12px;color:var(--muted);font-size:14px}
+
+/* boxes */
+.seg{display:flex;gap:4px;background:var(--sunk);border-radius:9px;padding:3px;overflow-x:auto}
+.seg button{flex:1;border:0;background:transparent;padding:7px 10px;border-radius:7px;font-weight:600;font-size:13px;white-space:nowrap;cursor:pointer;color:var(--muted)}
+.seg button[aria-pressed="true"]{background:var(--surface);color:var(--ink);box-shadow:0 1px 2px rgb(0 0 0 / .08)}
+.boxrow{display:grid;grid-template-columns:auto 72px 1fr;gap:10px;align-items:center;padding:10px 12px;background:var(--surface);border-bottom:1px solid var(--line);cursor:pointer;text-align:left;border-left:0;border-right:0;border-top:0;width:100%}
+.boxlist{border:1px solid var(--line);border-radius:var(--r);overflow:hidden}
+.boxlist .boxrow:last-child{border-bottom:0}
+.boxrow .nm{min-width:0;font-size:14px}
+.boxrow .nm small{display:block;color:var(--muted);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* nav */
+.tabs{position:fixed;left:0;right:0;bottom:0;z-index:6;background:var(--surface);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom,0px);padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inset-right,0px)}
+.tabs .in{display:grid;grid-template-columns:repeat(4,1fr);max-width:720px;margin:0 auto;height:var(--nav-h)}
+.tabs button{border:0;background:transparent;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:12px;font-weight:600;color:var(--muted);cursor:pointer;position:relative}
+.tabs button svg{width:22px;height:22px}
+.tabs button[aria-current="page"]{color:var(--accent)}
+.badge{position:absolute;top:8px;left:calc(50% + 6px);min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--warn);color:#fff;font-size:11px;line-height:18px;font-weight:700;text-align:center}
+.badge.n{background:var(--accent);color:var(--accent-ink)}
+
+/* sheet */
+.scrim{position:fixed;inset:0;background:rgb(8 12 18 / .45);z-index:20}
+.sheet{position:fixed;left:0;right:0;bottom:0;z-index:21;background:var(--surface);border-radius:16px 16px 0 0;max-height:90%;overflow:auto;padding-bottom:calc(env(safe-area-inset-bottom,0px) + 16px);box-shadow:0 -8px 30px rgb(0 0 0 / .2)}
+.sheet .in{max-width:720px;margin:0 auto;padding-top:14px;display:flex;flex-direction:column;gap:12px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.grab{width:40px;height:4px;border-radius:2px;background:var(--line);margin:0 auto}
+.bigid{font-family:var(--f-mono);font-weight:700;font-size:28px;letter-spacing:.04em;line-height:1.1;word-break:break-all}
+.photo{width:100%;max-height:300px;object-fit:contain;background:var(--sunk);border-radius:10px;border:1px solid var(--line)}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font-size:14px;margin:0}
+.kv dt{color:var(--muted)} .kv dd{margin:0;min-width:0;overflow-wrap:anywhere}
+.zoom{position:fixed;inset:0;z-index:30;background:rgb(0 0 0 / .9);display:flex;align-items:center;justify-content:center;padding:16px}
+.zoom img{max-width:100%;max-height:100%;object-fit:contain}
+
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(var(--nav-h) + env(safe-area-inset-bottom,0px) + 12px);z-index:40;background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:999px;font-size:14px;font-weight:600;max-width:calc(100% - 32px);text-align:center}
+.onboard{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:14px;display:flex;flex-direction:column;gap:8px}
+.onboard ol{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:4px;font-size:14px}
+details.help summary{cursor:pointer;font-weight:600;font-size:14px}
+details.help{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:12px}
+details.help p{font-size:14px;margin:8px 0 0}
+</style>
+
+<header class="top">
+  <div class="wrap">
+    <h1 class="brand">Mailroom Router<small id="modeLine">Anytime Mailbox · iPostal1 · PostScan Mail</small></h1>
+    <div class="stats" aria-label="This batch">
+      <div class="stat"><b id="stCount">0</b><span>Scanned</span></div>
+      <div class="stat"><b id="stReview">0</b><span>Review</span></div>
+      <div class="stat"><b id="stAvg">–</b><span>Sec/pc</span></div>
+    </div>
+  </div>
+</header>
+
+<main>
+  <div class="wrap">
+    <div id="banners" style="padding-top:12px;display:flex;flex-direction:column;gap:8px"></div>
+
+    <!-- SCAN -->
+    <section class="view" id="view-scan">
+      <div class="capture">
+        <label class="cap-btn main" for="snapInput">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>
+          <div><b>Snap</b><span>Camera, one photo</span></div>
+        </label>
+        <label class="cap-btn" for="batchInput">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="14" height="14" rx="2"/><path d="M7 3h12a2 2 0 0 1 2 2v12"/><path d="m3 16 4-4 4 4 2-2 4 4"/></svg>
+          <div><b>Add photos</b><span>Select a whole batch</span></div>
+        </label>
+      </div>
+      <input class="vh" type="file" id="snapInput" accept="image/*" capture="environment">
+      <input class="vh" type="file" id="batchInput" accept="image/*" multiple>
+      <p class="tip">Fastest for a big pile: shoot each piece in your Camera app, then tap <b>Add photos</b> and select them all. Up to 4 pieces laid flat in one photo also works.</p>
+
+      <form class="manual" id="manualForm" autocomplete="off">
+        <input id="manualBox" type="text" inputmode="numeric" placeholder="No photo? Type a box #" aria-label="Box number">
+        <button class="btn" type="submit">Log</button>
+      </form>
+
+      <div id="queue"></div>
+
+      <div class="row"><h2 id="scanListTitle">This batch</h2><span class="spacer"></span><button class="btn sm ghost" data-act="new-batch" type="button">New batch</button></div>
+      <div class="list" id="scanList"></div>
+    </section>
+
+    <!-- REVIEW -->
+    <section class="view" id="view-review" hidden>
+      <div class="row"><h2>Needs a box</h2><span class="spacer"></span><span class="muted" id="reviewCount"></span></div>
+      <p class="tip">The AI couldn't pick a box for these with confidence. Tap the right box. The mail ID is issued when you do.</p>
+      <div class="list" id="reviewList"></div>
+    </section>
+
+    <!-- ROUTES -->
+    <section class="view" id="view-routes" hidden>
+      <h2>Ready to upload</h2>
+      <p class="tip">Each service's pieces with photos named <span class="mono">box_mailID.jpg</span>. Export, upload in that service's operator portal, then mark them uploaded.</p>
+      <div id="routeList" style="display:flex;flex-direction:column;gap:12px"></div>
+      <div id="cleanup"></div>
+    </section>
+
+    <!-- BOXES -->
+    <section class="view" id="view-boxes" hidden>
+      <div class="row"><h2>Box lists</h2><span class="spacer"></span>
+        <button class="btn sm" type="button" data-act="open-settings">Service settings</button>
+      </div>
+      <div class="row">
+        <label class="btn primary" for="importInput">Import CSV</label>
+        <input class="vh" type="file" id="importInput" accept=".csv,.tsv,.txt,text/csv">
+        <button class="btn" type="button" data-act="add-box">Add box</button>
+      </div>
+      <input type="search" id="boxQuery" placeholder="Search box # or name" aria-label="Search boxes">
+      <div class="seg" id="boxSeg" role="group" aria-label="Filter by service"></div>
+      <div id="boxList"></div>
+      <details class="help">
+        <summary>What the CSV should look like</summary>
+        <p>Export your customer list from each service's operator portal and import it here. Columns are detected by their header: a <b>Box</b>, <b>Suite</b> or <b>PMB</b> column is required; <b>Name</b> (or First + Last), <b>Company</b>, <b>Additional recipients</b> and <b>Notes</b> are picked up if present. Add a <b>Service</b> column, or choose the service when you import.</p>
+      </details>
+    </section>
+  </div>
+</main>
+
+<nav class="tabs" aria-label="Sections">
+  <div class="in">
+    <button type="button" data-tab="scan" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>Scan</button>
+    <button type="button" data-tab="review"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2 20h20z"/><path d="M12 10v4M12 17h.01"/></svg>Review<span class="badge" id="badgeReview" hidden></span></button>
+    <button type="button" data-tab="routes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h16v6H4zM4 14h16v6H4z"/><path d="M8 7h.01M8 17h.01"/></svg>Upload<span class="badge n" id="badgeRoutes" hidden></span></button>
+    <button type="button" data-tab="boxes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="8" height="7" rx="1"/><rect x="13" y="4" width="8" height="7" rx="1"/><rect x="3" y="13" width="8" height="7" rx="1"/><rect x="13" y="13" width="8" height="7" rx="1"/></svg>Boxes</button>
+  </div>
+</nav>
+
+<div id="sheetRoot"></div>
+<div id="toastRoot"></div>
+
+<script>
+"use strict";
+/* ---------- constants ---------- */
+const SVCS = ["anytime","ipostal","postscan"];
+const SVC = {
+  anytime:  {name:"Anytime Mailbox", short:"Anytime",  prefix:"ATM"},
+  ipostal:  {name:"iPostal1",        short:"iPostal1", prefix:"IPM"},
+  postscan: {name:"PostScan Mail",   short:"PostScan", prefix:"PSM"},
+};
+const DEFAULT_SETTINGS = {
+  storeStreet:"", routeUnlisted:false,
+  services:{
+    anytime:{prefix:"ATM",ranges:"",keywords:"",portal:""},
+    ipostal:{prefix:"IPM",ranges:"",keywords:"",portal:""},
+    postscan:{prefix:"PSM",ranges:"",keywords:"",portal:""},
+  }
+};
+const B32 = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
+const EXAMPLE_ROSTER = {
+  anytime:[{box:"1042",names:["Dana Whitfield","Whitfield Design LLC"],notes:"Premium plan"},{box:"1107",names:["Marcus Oyelaran"],notes:""}],
+  ipostal:[{box:"2210",names:["Priya Raman"],notes:"Forward weekly"},{box:"1042",names:["Tom Becker"],notes:""}],
+  postscan:[{box:"3308",names:["Northfield Ventures Inc"],notes:"Checks: deposit"}],
+};
+
+/* ---------- state ---------- */
+const S = {
+  mode:"preview", db:null, sample:null, assets:null, downloads:null, user:null, uid:null,
+  canWrite:true, aiOn:false, maxImages:1,
+  roster:{anytime:[],ipostal:[],postscan:[]}, settings:clone(DEFAULT_SETTINGS),
+  boxIndex:new Map(), allEntries:[],
+  mail:[], localImg:new Map(), localBlob:new Map(),
+  jobs:[], running:0, paused:false, pauseMsg:"", batch:newBatchId(), tab:"scan",
+  boxFilter:"all", loaded:false, offlineNote:"", importDraft:null, reviewing:new Set(),
+};
+
+/* ---------- utils ---------- */
+function clone(o){return JSON.parse(JSON.stringify(o))}
+function $(s,r=document){return r.querySelector(s)}
+function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
+function uid(){return Date.now().toString(36)+Math.random().toString(36).slice(2,8)}
+function newBatchId(){const d=new Date();return d.toISOString().slice(0,10)+"-"+d.getHours()+d.getMinutes()+"-"+Math.random().toString(36).slice(2,5)}
+function svcPrefix(svc){return (S.settings.services?.[svc]?.prefix||SVC[svc].prefix).toUpperCase().replace(/[^A-Z0-9]/g,"").slice(0,5)||SVC[svc].prefix}
+function genMailId(svc){
+  const d=new Date(); const mmdd=String(d.getMonth()+1).padStart(2,"0")+String(d.getDate()).padStart(2,"0");
+  let r=""; for(const x of crypto.getRandomValues(new Uint8Array(4))) r+=B32[x%B32.length];
+  return `${svcPrefix(svc)}-${mmdd}-${r}`;
+}
+function normBox(b){return String(b??"").toUpperCase().replace(/[^A-Z0-9]/g,"").replace(/^0+(?=[0-9])/,"")}
+function normName(s){return String(s??"").toLowerCase().replace(/&/g," and ").replace(/[^a-z0-9 ]/g," ").replace(/\b(llc|inc|corp|corporation|co|ltd|the|mr|mrs|ms|dr|jr|sr|attn|c o)\b/g," ").replace(/\s+/g," ").trim()}
+function lev1(a,b){ if(Math.abs(a.length-b.length)>1) return false; let i=0,j=0,e=0; while(i<a.length&&j<b.length){ if(a[i]===b[j]){i++;j++;continue} if(++e>1) return false; if(a.length>b.length)i++; else if(b.length>a.length)j++; else{i++;j++} } return e+(a.length-i)+(b.length-j)<=1; }
+function dice(a,b){ if(a===b) return 1; if(a.length<2||b.length<2) return 0; const m=new Map(); for(let i=0;i<a.length-1;i++){const g=a.slice(i,i+2);m.set(g,(m.get(g)||0)+1)} let n=0; for(let i=0;i<b.length-1;i++){const g=b.slice(i,i+2),c=m.get(g); if(c){n++;m.set(g,c-1)}} return 2*n/(a.length+b.length-2); }
+function nameScore(a,b){
+  const A=normName(a).split(" ").filter(Boolean), B=normName(b).split(" ").filter(Boolean);
+  if(!A.length||!B.length) return 0;
+  let m=0; const used=new Set();
+  for(const t of A){ for(let j=0;j<B.length;j++){ if(used.has(j)) continue; const u=B[j];
+    if(t===u||(t.length===1&&u[0]===t)||(u.length===1&&t[0]===u)||(t.length>3&&u.length>3&&lev1(t,u))){used.add(j);m++;break} } }
+  return Math.max(2*m/(A.length+B.length), dice(A.join(""),B.join(""))*0.95);
+}
+function fmtTime(ts){try{return new Date(ts).toLocaleTimeString([], {hour:"numeric",minute:"2-digit"})}catch{return ""}}
+function isToday(ts){const d=new Date(ts),n=new Date();return d.toDateString()===n.toDateString()}
+function toast(msg){const r=$("#toastRoot");r.innerHTML=`<div class="toast" role="status">${esc(msg)}</div>`;clearTimeout(toast.t);toast.t=setTimeout(()=>{r.innerHTML=""},2600)}
+function buzz(){try{navigator.vibrate?.(12)}catch{}}
+function parseRanges(s){return String(s||"").split(/[,\s]+/).map(x=>x.trim()).filter(Boolean).map(x=>{const m=x.match(/^(\d+)(?:-(\d+))?$/);return m?[+m[1],+(m[2]??m[1])]:null}).filter(Boolean)}
+function kwList(svc){return String(S.settings.services?.[svc]?.keywords||"").split(",").map(x=>x.trim().toUpperCase()).filter(Boolean)}
+function rangeServices(box){ if(!/^\d+$/.test(box)) return []; const n=+box; return SVCS.filter(s=>parseRanges(S.settings.services?.[s]?.ranges).some(([a,b])=>n>=a&&n<=b)); }
+
+/* ---------- roster index ---------- */
+function rebuildIndex(){
+  S.boxIndex=new Map(); S.allEntries=[];
+  for(const svc of SVCS) for(const e of (S.roster[svc]||[])){
+    const item={svc,entry:e,key:normBox(e.box)}; S.allEntries.push(item);
+    if(!S.boxIndex.has(item.key)) S.boxIndex.set(item.key,[]); S.boxIndex.get(item.key).push(item);
+  }
+}
+function bestNameScore(names,entry){let b=0;for(const n of names)for(const m of (entry.names||[]))b=Math.max(b,nameScore(n,m));return b}
+function findEntry(svc,box){const k=normBox(box);return (S.roster[svc]||[]).find(e=>normBox(e.box)===k)||null}
+
+/* ---------- matching: AI reading -> service + box ---------- */
+function matchPiece(p){
+  const box=normBox(p.box);
+  const names=[p.recipient,p.company].filter(Boolean);
+  const label=(p.boxLabel||"").toUpperCase().replace(/[^A-Z#]/g,"");
+  const addr=(p.addressLine||"").toUpperCase();
+  const kwSvcs=SVCS.filter(s=>kwList(s).some(k=>label===k.replace(/[^A-Z#]/g,"")||addr.includes(k+" ")));
+  const byBox=(box&&S.boxIndex.get(box)||[]).map(x=>({...x,ns:names.length?bestNameScore(names,x.entry):null}));
+  const byName=names.length?S.allEntries.map(x=>({...x,ns:bestNameScore(names,x.entry)})).filter(x=>x.ns>=0.5).sort((a,b)=>b.ns-a.ns).slice(0,4):[];
+  let cands=[...byBox.slice().sort((a,b)=>(b.ns||0)-(a.ns||0)),...byName];
+  const extra=[];
+  const out=(status,pick,reason,conf)=>{
+    const all=[...extra,...cands]; const seen=new Set(); const list=[];
+    for(const c of all){const k=c.svc+"|"+normBox(c.entry.box); if(seen.has(k))continue; seen.add(k); list.push({svc:c.svc,box:String(c.entry.box),label:(c.entry.names||[])[0]||"Not in list yet"}); if(list.length>=3)break}
+    return {status,svc:pick?.svc||null,box:pick?String(pick.entry.box):(p.box||""),holders:pick?.entry?.names||[],notes:pick?.entry?.notes||"",reason,conf:Math.round(conf*100)/100,candidates:list};
+  };
+  const gapOK=(a,b)=>!b||a.ns-b.ns>=0.15;
+
+  if(byBox.length===1){
+    const c=byBox[0];
+    if(c.ns===null) return out("routed",c,"Box match (no name printed)",0.8);
+    if(c.ns>=0.6) return out("routed",c,"Box and name match",0.85+0.15*c.ns);
+    const alt=byName.find(x=>x.ns>=0.85&&!(x.svc===c.svc&&x.key===c.key));
+    if(alt) return out("review",null,`Name matches box ${alt.entry.box} at ${SVC[alt.svc].short}, but the printed box is ${p.box}`,0.4);
+    if(S.settings.routeUnlisted) return out("routed",c,"Box match; name not on file",0.65);
+    return out("review",null,`“${names[0]}” isn't listed on box ${p.box}`,0.5);
+  }
+  if(byBox.length>1){
+    const s=byBox.slice().sort((a,b)=>(b.ns||0)-(a.ns||0));
+    if(names.length&&s[0].ns>=0.6&&gapOK(s[0],s[1])) return out("routed",s[0],`Box ${p.box} is at several services; name picked ${SVC[s[0].svc].short}`,0.8);
+    const kw=byBox.filter(x=>kwSvcs.includes(x.svc));
+    if(kw.length===1) return out("routed",kw[0],`Address format matched ${SVC[kw[0].svc].short}`,0.7);
+    return out("review",null,`Box ${p.box} exists at more than one service`,0.4);
+  }
+  if(box){
+    const rs=rangeServices(box).length===1?rangeServices(box):(kwSvcs.length===1?kwSvcs:[]);
+    if(rs.length===1){
+      const svc=rs[0]; const pick={svc,entry:{box:p.box,names:[],notes:""}}; extra.push(pick);
+      if((S.roster[svc]||[]).length===0&&p.clarity>=0.6) return out("routed",pick,`No ${SVC[svc].short} list loaded; matched your box-number rule`,0.6);
+      return out("review",null,`Box ${p.box} isn't in your ${SVC[svc].short} list`,0.45);
+    }
+    if(byName[0]&&byName[0].ns>=0.85) return out("review",null,`Box ${p.box} isn't on file. Name matches box ${byName[0].entry.box}`,0.45);
+    return out("review",null,`Box ${p.box} isn't in any list`,0.3);
+  }
+  if(byName[0]&&byName[0].ns>=0.85&&gapOK(byName[0],byName[1])) return out("routed",byName[0],"Name match (no box printed)",0.7);
+  return out("review",null,names.length?"No box number found on the piece":"Couldn't read the address",0.2);
+}
+
+/* ---------- storage layer (db when available, memory otherwise) ---------- */
+const store={
+  async addMail(doc){const {_id,...body}=doc; if(S.db) await S.db.collection("mail").doc(_id).set(body); else {S.mail.unshift(doc); render()}},
+  async patchMail(id,patch){ if(S.db) await S.db.doc("mail/"+id).update(patch); else {const m=S.mail.find(x=>x._id===id); if(m)Object.assign(m,patch); render()} },
+  async delMail(id){ if(S.db) await S.db.doc("mail/"+id).delete(); else {S.mail=S.mail.filter(x=>x._id!==id); render()} },
+  async setRoster(svc,boxes){ if(S.db) await S.db.doc("roster/"+svc).set({boxes,updatedAt:Date.now()}); else {S.roster[svc]=boxes; rebuildIndex(); render()} },
+  async setSettings(s){ if(S.db) await S.db.doc("config/settings").set(s); else {S.settings=s; render()} },
+};
+function dbErr(e){ if(e?.code==="revoked"){S.offlineNote="Access to saved data changed. Reload to continue."} else if(e?.code==="quota_exceeded"){S.offlineNote="Storage is full. Clear uploaded mail on the Upload tab."} renderBanners(); }
+function writeFail(e){
+  if(e?.code==="invalid_argument"&&S.db){S.canWrite=false; renderBanners(); toast("You don't have permission to save here")}
+  else if(e?.code==="quota_exceeded"){toast("Storage is full. Clear uploaded mail first")}
+  else toast("Couldn't save. Check your connection");
+}
+
+/* ---------- image helpers ---------- */
+async function decode(file){
+  try{const b=await createImageBitmap(file,{imageOrientation:"from-image"});return {src:b,W:b.width,H:b.height}}
+  catch{const url=URL.createObjectURL(file);const img=new Image();img.src=url;await img.decode();return {src:img,W:img.naturalWidth,H:img.naturalHeight}}
+}
+function toCanvas(src,sx,sy,sw,sh,maxEdge){const k=Math.min(1,maxEdge/Math.max(sw,sh));const c=document.createElement("canvas");c.width=Math.max(1,Math.round(sw*k));c.height=Math.max(1,Math.round(sh*k));c.getContext("2d").drawImage(src,sx,sy,sw,sh,0,0,c.width,c.height);return c}
+function toBlob(c,q=0.85){return new Promise((res,rej)=>c.toBlob(b=>b?res(b):rej(new Error("encode")),"image/jpeg",q))}
+async function cropPiece(img,bbox,multi){
+  let sx=0,sy=0,sw=img.W,sh=img.H;
+  if(multi&&bbox){let [l,t,r,b]=bbox; if(r-l>0.05&&b-t>0.05){const p=0.04;l=Math.max(0,l-p);t=Math.max(0,t-p);r=Math.min(1,r+p);b=Math.min(1,b+p);sx=l*img.W;sy=t*img.H;sw=(r-l)*img.W;sh=(b-t)*img.H}}
+  return toBlob(toCanvas(img.src,sx,sy,sw,sh,1400),0.82);
+}
+function imgSrc(m){return S.localImg.get(m._id)||(m.imageId?"/_blob/"+m.imageId:"")}
+
+/* ---------- AI prompt ---------- */
+function buildPrompt(n){
+  const street=S.settings.storeStreet?` This store's own street address is "${S.settings.storeStreet}", so never report its building number as the box.`:"";
+  return `You are reading photos of incoming mail at a commercial mail receiving agency that serves virtual mailbox customers. There ${n===1?"is 1 photo":`are ${n} photos`}, in order (photo 0${n>1?` to ${n-1}`:""}). A photo may show one mail piece or several laid side by side.
+
+For every mail piece, read the RECIPIENT (delivery) address block, not the return address, and report:
+- recipient: the person's name exactly as printed, or ""
+- company: the business name in the recipient block, or ""
+- box: the private mailbox number in the recipient address: the number after "Suite", "Ste", "#", "PMB", "Unit", "Box", "Apt", or a number tacked onto the end of the street line. Never the street building number.${street} Letters and digits only, "" if none.
+- boxLabel: the word printed before the box number ("Suite", "Ste", "PMB", "#", "Unit", "Box") or ""
+- addressLine: the street line exactly as printed
+- sender: the return-address sender name or company, or ""
+- type: one of "letter", "large envelope", "package", "magazine", "postcard", "catalog"
+- urgent: true if it looks like a check, government, legal, IRS, court, certified or registered mail
+- bbox: [left, top, right, bottom] of the piece as fractions (0 to 1) of the photo's width and height
+- clarity: 0 to 1, how sure you are of the box number and name
+
+Reply with only JSON in this shape, one entry per photo in order:
+{"photos":[{"photo":0,"pieces":[{"recipient":"","company":"","box":"","boxLabel":"","addressLine":"","sender":"","type":"letter","urgent":false,"bbox":[0,0,1,1],"clarity":0.9}]}]}
+If a photo shows no mail, give it "pieces": [].`;
+}
+function cleanPiece(x){
+  const s=v=>typeof v==="string"?v.trim().slice(0,140):(typeof v==="number"?String(v):"");
+  const bb=Array.isArray(x?.bbox)&&x.bbox.length===4&&x.bbox.every(n=>typeof n==="number"&&n>=0&&n<=1.001)?x.bbox:null;
+  return {recipient:s(x?.recipient),company:s(x?.company),box:s(x?.box).replace(/[^A-Za-z0-9]/g,""),boxLabel:s(x?.boxLabel),addressLine:s(x?.addressLine),sender:s(x?.sender),type:s(x?.type)||"letter",urgent:x?.urgent===true,bbox:bb,clarity:typeof x?.clarity==="number"?Math.max(0,Math.min(1,x.clarity)):0.5};
+}
+function piecesFor(result,i){
+  const photos=Array.isArray(result?.photos)?result.photos:(Array.isArray(result)?result:[]);
+  const p=photos.find(x=>Number(x?.photo)===i)??photos[i];
+  return (Array.isArray(p?.pieces)?p.pieces:[]).filter(x=>x&&typeof x==="object").map(cleanPiece);
+}
+const EMPTY_PIECE={recipient:"",company:"",box:"",boxLabel:"",addressLine:"",sender:"",type:"letter",urgent:false,bbox:null,clarity:0};
+
+/* ---------- pipeline ---------- */
+let wakeLock=null;
+async function holdWake(on){try{if(on&&!wakeLock&&navigator.wakeLock){wakeLock=await navigator.wakeLock.request("screen");wakeLock.addEventListener?.("release",()=>{wakeLock=null})}else if(!on&&wakeLock){await wakeLock.release();wakeLock=null}}catch{wakeLock=null}}
+
+function addFiles(files){
+  if(!S.canWrite){toast("You can view this mailroom but not scan into it");return}
+  const list=[...files].filter(f=>f&&(/^image\//.test(f.type)||/\.(jpe?g|png|heic|heif|webp)$/i.test(f.name||"")));
+  if(!list.length) return;
+  for(const f of list) S.jobs.push({id:uid(),file:f,status:"queued"});
+  holdWake(true); renderQueue(); pump();
+}
+function pump(){
+  if(S.paused) return;
+  const MAX=2;
+  while(S.running<MAX){
+    const batch=S.jobs.filter(j=>j.status==="queued").slice(0,S.aiOn?S.maxImages:1);
+    if(!batch.length) break;
+    batch.forEach(j=>j.status="reading");
+    S.running++;
+    processChunk(batch).catch(()=>{}).finally(()=>{S.running--; S.jobs=S.jobs.filter(j=>j.status!=="done"); if(!S.jobs.length) holdWake(false); renderQueue(); pump()});
+  }
+  renderQueue();
+}
+async function processChunk(batch){
+  const t0=performance.now();
+  const ready=[];
+  for(const j of batch){
+    try{const img=await decode(j.file); const aiBlob=await toBlob(toCanvas(img.src,0,0,img.W,img.H,1600),0.85); ready.push({job:j,img,aiBlob})}
+    catch{j.status="done"; toast("Couldn't open one photo. Try a JPEG")}
+  }
+  if(!ready.length) return;
+  let result=null, failReason="AI is off. Pick the box";
+  if(S.aiOn&&S.sample){
+    try{result=await S.sample.json(buildPrompt(ready.length),{images:ready.map(r=>r.aiBlob),modelTier:"quick",cache:false})}
+    catch(e){
+      const code=e?.code;
+      if(code==="rate_limited"){ready.forEach(r=>r.job.status="queued"); S.paused=true; S.pauseMsg=e?.reason==="usage_limit"?"Paused: your Claude usage limit is reached.":"Paused: Claude is busy. Resume in a moment."; return}
+      if(code==="cancelled"){ready.forEach(r=>r.job.status="queued"); return}
+      if(["not_granted","sampling_disabled","images_unavailable","not_declared","capability_disabled","capability_removed"].includes(code)){S.aiOn=false; renderBanners(); failReason="AI reading is off. Pick the box"}
+      else if(code==="image_rejected") failReason="Photo was rejected. Retake it";
+      else failReason="Couldn't read this one. Pick the box or retry";
+    }
+  }
+  const per=[];
+  for(let i=0;i<ready.length;i++){ let ps=result?piecesFor(result,i):[]; if(!ps.length) ps=[{...EMPTY_PIECE}]; per.push(ps) }
+  const total=per.reduce((a,p)=>a+p.length,0);
+  const msEach=Math.round((performance.now()-t0)/Math.max(1,total));
+  for(let i=0;i<ready.length;i++){
+    const {job,img}=ready[i]; const ps=per[i]; const multi=ps.length>1;
+    for(const p of ps){
+      try{
+        const crop=await cropPiece(img,p.bbox,multi);
+        const m=result?matchPiece(p):{status:"review",svc:null,box:"",holders:[],notes:"",reason:result===null?failReason:"No address found in photo",conf:0,candidates:[]};
+        if(result&&!p.recipient&&!p.company&&!p.box){m.status="review";m.svc=null;m.reason="No address found in photo"}
+        await saveScan(p,m,crop,msEach);
+      }catch(e){writeFail(e)}
+    }
+    job.status="done"; try{img.src.close?.()}catch{}
+  }
+}
+async function saveScan(p,m,crop,ms){
+  const _id=uid();
+  const doc={_id,mailId:m.status==="routed"?genMailId(m.svc):"",svc:m.svc,box:m.box,holders:m.holders,status:m.status,reason:m.reason,conf:m.conf,candidates:m.candidates,
+    recipient:p.recipient,company:p.company,printedBox:p.box,sender:p.sender,type:p.type,urgent:p.urgent,imageId:null,scannedAt:Date.now(),batch:S.batch,ms,by:S.uid||null};
+  if(crop){S.localBlob.set(_id,crop); S.localImg.set(_id,URL.createObjectURL(crop))}
+  await store.addMail(doc);
+  if(m.status==="routed") buzz();
+  if(crop&&S.assets){
+    try{const a=await S.assets.upload(crop,{type:"image/jpeg"}); await store.patchMail(_id,{imageId:a.id})}
+    catch(e){ if(e?.code==="quota_or_state"&&!saveScan.q){saveScan.q=1;toast("Photo storage is full. Photos stay on this device")} }
+  }
+}
+async function logManual(raw){
+  const box=normBox(raw); if(!box) return;
+  if(!S.canWrite){toast("You can view this mailroom but not scan into it");return}
+  const hits=S.boxIndex.get(box)||[];
+  if(hits.length===1){const h=hits[0]; await saveScan({...EMPTY_PIECE,box:raw},{status:"routed",svc:h.svc,box:String(h.entry.box),holders:h.entry.names||[],reason:"Typed box number",conf:1,candidates:[]},null,0).catch(writeFail); toast(`${SVC[h.svc].short} box ${h.entry.box} logged`); return}
+  const choices=hits.length?hits.map(h=>({svc:h.svc,box:String(h.entry.box),label:(h.entry.names||[])[0]||""})):(rangeServices(box).length?rangeServices(box):SVCS).map(s=>({svc:s,box:raw,label:"Not in list yet"}));
+  openSheet(`<h3>Which service is box ${esc(raw)}?</h3><div class="cands">${choices.map(c=>candBtn(c,"manual-pick","")).join("")}</div><button class="btn ghost" data-act="close-sheet" type="button">Cancel</button>`);
+}
+
+async function assign(id,svc,box){
+  const m=S.mail.find(x=>x._id===id); if(!m) return;
+  const e=findEntry(svc,box);
+  const patch={svc,box:String(e?.box??box),holders:e?.names||[],status:m.status==="uploaded"?"uploaded":"routed",reason:"Assigned by hand",conf:1,mailId:(m.mailId&&m.svc===svc)?m.mailId:genMailId(svc)};
+  try{await store.patchMail(id,patch); buzz(); toast(`${patch.mailId} → ${SVC[svc].short} ${patch.box}`)}catch(e){writeFail(e)}
+}
+async function reread(id){
+  const m=S.mail.find(x=>x._id===id); const blob=S.localBlob.get(id);
+  if(!m||!blob||!S.aiOn) return;
+  S.reviewing.add(id); render();
+  try{
+    const r=await S.sample.json(buildPrompt(1),{images:[blob],modelTier:"default",cache:false});
+    const ps=piecesFor(r,0); const p=ps[0]||{...EMPTY_PIECE}; const mm=matchPiece(p);
+    await store.patchMail(id,{svc:mm.svc,box:mm.box,holders:mm.holders,status:mm.status,reason:mm.reason,conf:mm.conf,candidates:mm.candidates,recipient:p.recipient,company:p.company,printedBox:p.box,sender:p.sender,type:p.type,urgent:p.urgent,mailId:mm.status==="routed"?genMailId(mm.svc):""});
+    toast(mm.status==="routed"?"Read it. Routed":"Still unsure. Pick the box");
+  }catch(e){toast(e?.code==="rate_limited"?"Claude is busy. Try again shortly":"Couldn't read it again")}
+  finally{S.reviewing.delete(id); render()}
+}
+
+/* ---------- rendering ---------- */
+function chip(svc){return svc?`<span class="chip svc-${svc}">${esc(SVC[svc].short)}</span>`:`<span class="chip">No service</span>`}
+function candBtn(c,act,id){return `<button class="cand" type="button" data-act="${act}" data-id="${esc(id)}" data-svc="${esc(c.svc)}" data-box="${esc(c.box)}">${chip(c.svc)}<span class="boxno">${esc(c.box)}</span><span class="nm">${esc(c.label)}</span><span aria-hidden="true">›</span></button>`}
+function mailCard(m,example){
+  const th=imgSrc(m);
+  const idLine=m.mailId?`${esc(m.mailId)}`:`<span class="pend">Needs a box</span>`;
+  const st=m.status==="uploaded"?`<span class="pill mute">Uploaded</span>`:m.status==="review"?`<span class="pill warn">Review</span>`:m.conf<0.7?`<span class="pill warn">Check</span>`:`<span class="pill ok">Routed</span>`;
+  const who=m.recipient||m.company||(m.holders||[])[0]||"";
+  const holders=(m.holders||[]).length?`Box holders: ${(m.holders||[]).join(", ")}`:(m.reason||"");
+  return `<${example?"div":"button type=\"button\""} class="mail${example?" example":""}" ${example?"":`data-act="open-mail" data-id="${esc(m._id)}"`}>
+    <div class="bin ${m.svc?"svc-"+m.svc:""}">${m.svc?esc(svcPrefix(m.svc)):"?"}${th?`<img class="thumb" src="${esc(th)}" alt="">`:""}</div>
+    <div class="body">
+      <div class="mid">${idLine}${example?`<span class="pill mute">Example</span>`:""}</div>
+      <div class="line2">${m.svc?chip(m.svc):""}${m.box?`<span>Box <span class="boxno">${esc(m.box)}</span></span>`:""}${who?`<span class="muted">· ${esc(who)}</span>`:""}</div>
+      <div class="line3">${esc(holders)}</div>
+      <div class="line2" style="font-size:12px">${st}${m.urgent?`<span class="pill bad">Urgent</span>`:""}<span class="muted">${esc(m.type||"")}${m.sender?` from ${esc(m.sender)}`:""}</span></div>
+    </div></${example?"div":"button"}>`;
+}
+function render(){renderHeader();renderBanners();renderQueue();renderScan();renderReview();renderRoutes();renderBoxes();renderBadges()}
+function batchMail(){return S.mail.filter(m=>m.batch===S.batch)}
+function renderHeader(){
+  const b=batchMail(); $("#stCount").textContent=b.length; $("#stReview").textContent=b.filter(m=>m.status==="review").length;
+  const ms=b.filter(m=>m.ms>0).map(m=>m.ms); $("#stAvg").textContent=ms.length?(ms.reduce((a,c)=>a+c,0)/ms.length/1000).toFixed(1):"–";
+}
+function renderBanners(){
+  const out=[];
+  if(S.mode==="preview") out.push(`<div class="banner warn">Preview mode with example boxes. Open this page in Claude to read mail with AI and save scans.</div>`);
+  else{
+    if(!S.db) out.push(`<div class="banner warn">Saving isn't available in this view, so scans last until you close the page.</div>`);
+    if(!S.aiOn) out.push(`<div class="banner warn">AI reading is off in this view. Scans go to Review for you to pick the box.</div>`);
+    if(!S.canWrite) out.push(`<div class="banner warn">You can view this mailroom but not scan into it. Ask the owner for Contributor access.</div>`);
+  }
+  if(S.offlineNote) out.push(`<div class="banner warn">${esc(S.offlineNote)}</div>`);
+  $("#banners").innerHTML=out.join("");
+  $("#modeLine").textContent=S.mode==="live"?(S.aiOn?"AI routing on":"Manual routing")+" · "+SVCS.map(s=>SVC[s].short).join(" · "):"Anytime Mailbox · iPostal1 · PostScan Mail";
+}
+function renderQueue(){
+  const q=S.jobs.filter(j=>j.status==="queued").length, r=S.jobs.filter(j=>j.status==="reading").length;
+  const el=$("#queue");
+  if(S.paused&&(q||r)){el.innerHTML=`<div class="queue"><span>${esc(S.pauseMsg)} ${q} waiting.</span><span class="spacer"></span><button class="btn sm primary" type="button" data-act="resume">Resume</button></div>`;return}
+  if(!q&&!r){el.innerHTML="";return}
+  const total=S.jobs.length, done=S.jobs.filter(j=>j.status==="done").length;
+  el.innerHTML=`<div class="queue" role="status"><span class="dot"></span><span>Reading ${r} · ${q} waiting</span><span class="bar"><i style="width:${Math.round(100*done/Math.max(1,total))}%"></i></span></div>`;
+}
+function renderScan(){
+  const b=batchMail(); const el=$("#scanList");
+  if(b.length){el.innerHTML=b.map(m=>mailCard(m)).join("");$("#scanListTitle").textContent=`This batch · ${b.length}`;return}
+  $("#scanListTitle").textContent="This batch";
+  const noRoster=S.mode==="live"&&!S.allEntries.length;
+  el.innerHTML=(noRoster?`<div class="onboard"><h3>Set up in two steps</h3><ol><li>Export each service's customer list as CSV from its operator portal.</li><li>On the <b>Boxes</b> tab, tap <b>Import CSV</b> once per service.</li></ol><p class="tip">You can scan before this. Pieces will go to Review until the box lists are in.</p><div><button class="btn primary" type="button" data-tab="boxes">Go to Boxes</button></div></div>`:"")+
+    `<p class="label" style="margin:4px 0 0">What a scan returns</p>`+
+    mailCard({_id:"ex1",mailId:`${svcPrefix("anytime")}-1125-7KQ2`,svc:"anytime",box:"1042",holders:["Dana Whitfield","Whitfield Design LLC"],recipient:"Dana Whitfield",status:"routed",conf:0.97,type:"letter",sender:"Chase Bank"},true)+
+    mailCard({_id:"ex2",mailId:`${svcPrefix("postscan")}-1125-M4TX`,svc:"postscan",box:"3308",holders:["Northfield Ventures Inc"],company:"Northfield Ventures",status:"routed",conf:0.9,type:"large envelope",sender:"IRS",urgent:true},true)+
+    mailCard({_id:"ex3",mailId:"",svc:null,box:"",holders:[],recipient:"Tom Becker",status:"review",reason:"Box 1042 exists at more than one service",type:"magazine",sender:"Wired"},true);
+}
+function renderReview(){
+  const list=S.mail.filter(m=>m.status==="review");
+  $("#reviewCount").textContent=list.length?`${list.length} waiting`:"";
+  $("#reviewList").innerHTML=list.length?list.map(m=>{
+    const th=imgSrc(m); const busy=S.reviewing.has(m._id);
+    const read=[m.recipient,m.company].filter(Boolean).join(" · ")||"No name read";
+    return `<div class="rev">
+      ${th?`<img src="${esc(th)}" alt="Mail piece" data-act="zoom" data-src="${esc(th)}">`:`<div class="noimg">No photo</div>`}
+      <div class="info"><div class="reason">${esc(m.reason||"Needs a box")}</div>
+        <div style="font-weight:600">${esc(read)}</div>
+        <div class="muted" style="font-size:13px">Printed box: <span class="boxno">${esc(m.printedBox||"none")}</span>${m.sender?` · from ${esc(m.sender)}`:""}</div>
+        ${m.urgent?`<div><span class="pill bad">Urgent</span></div>`:""}
+      </div>
+      <div class="cands">${(m.candidates||[]).map(c=>candBtn(c,"assign",m._id)).join("")}
+        <div class="row"><button class="btn sm" type="button" data-act="pick" data-id="${esc(m._id)}">Other box…</button>
+        ${S.aiOn&&S.localBlob.has(m._id)?`<button class="btn sm" type="button" data-act="reread" data-id="${esc(m._id)}" ${busy?"disabled":""}>${busy?"Reading…":"Read again (slower model)"}</button>`:""}
+        <span class="spacer"></span><button class="btn sm danger" type="button" data-act="del-mail" data-id="${esc(m._id)}">Remove</button></div>
+      </div></div>`}).join(""):`<div class="empty">Nothing needs review.</div>`;
+}
+function routedFor(svc){return S.mail.filter(m=>m.svc===svc&&m.status==="routed")}
+function renderRoutes(){
+  $("#routeList").innerHTML=SVCS.map(svc=>{
+    const items=routedFor(svc); const upToday=S.mail.filter(m=>m.svc===svc&&m.status==="uploaded"&&isToday(m.scannedAt)).length;
+    const portal=S.settings.services?.[svc]?.portal||"";
+    const canZip=!!(S.downloads&&window.JSZip);
+    return `<div class="route"><header>${chip(svc)}<strong>${esc(SVC[svc].name)}</strong><span class="spacer"></span><span class="count">${items.length}</span><span class="muted" style="font-size:13px">ready${upToday?` · ${upToday} uploaded today`:""}</span></header>
+      ${items.length?`<div class="actions">
+        ${canZip?`<button class="btn sm primary" type="button" data-act="export-zip" data-svc="${svc}">Photos + list (.zip)</button>`:""}
+        ${S.downloads?`<button class="btn sm" type="button" data-act="export-csv" data-svc="${svc}">List (.csv)</button>`:""}
+        <button class="btn sm" type="button" data-act="copy-list" data-svc="${svc}">Copy list</button>
+        <button class="btn sm" type="button" data-act="mark-all" data-svc="${svc}">Mark ${items.length} uploaded</button>
+        ${/^https:\/\//.test(portal)?`<a class="btn sm ghost" href="${esc(portal)}" target="_blank" rel="noopener">Open portal ↗</a>`:""}
+      </div>
+      <div class="tblwrap"><table class="rtable"><tbody>${items.slice(0,60).map(m=>`<tr data-act="open-mail" data-id="${esc(m._id)}" style="cursor:pointer"><td class="mono">${esc(m.mailId)}</td><td class="boxno">${esc(m.box)}</td><td>${esc(m.recipient||m.company||(m.holders||[])[0]||"")}${m.urgent?` <span class="pill bad">Urgent</span>`:""}</td></tr>`).join("")}</tbody></table>${items.length>60?`<div class="empty">+${items.length-60} more in the export</div>`:""}</div>`
+      :`<div class="empty">Nothing waiting for ${esc(SVC[svc].short)}.</div>`}</div>`;
+  }).join("");
+  const cutoff=Date.now()-14*864e5; const old=S.mail.filter(m=>m.status==="uploaded"&&m.scannedAt<cutoff);
+  $("#cleanup").innerHTML=old.length?`<div class="row"><span class="muted" style="font-size:13px">${old.length} uploaded pieces are older than 14 days.</span><span class="spacer"></span><button class="btn sm danger" type="button" data-act="cleanup">Clear them and their photos</button></div>`:"";
+}
+function renderBoxes(){
+  const q=($("#boxQuery").value||"").trim(); const nq=normBox(q);
+  const counts={all:S.allEntries.length}; SVCS.forEach(s=>counts[s]=(S.roster[s]||[]).length);
+  $("#boxSeg").innerHTML=["all",...SVCS].map(f=>`<button type="button" data-act="box-filter" data-f="${f}" aria-pressed="${S.boxFilter===f}">${f==="all"?"All":esc(SVC[f].short)} <span class="muted">${counts[f]}</span></button>`).join("");
+  let list=S.allEntries.filter(x=>S.boxFilter==="all"||x.svc===S.boxFilter);
+  if(q) list=list.map(x=>({...x,s:(nq&&x.key.startsWith(nq))?2:bestNameScore([q],x.entry)})).filter(x=>x.s>=0.45||(nq&&x.key.includes(nq))).sort((a,b)=>b.s-a.s);
+  else list=list.slice().sort((a,b)=>a.key.localeCompare(b.key,undefined,{numeric:true}));
+  const shown=list.slice(0,200);
+  $("#boxList").innerHTML=shown.length?`<div class="boxlist">${shown.map(x=>`<button type="button" class="boxrow" data-act="open-box" data-svc="${x.svc}" data-box="${esc(x.entry.box)}">${chip(x.svc)}<span class="boxno">${esc(x.entry.box)}</span><span class="nm">${esc((x.entry.names||[]).join(", ")||"No names")}${x.entry.notes?`<small>${esc(x.entry.notes)}</small>`:""}</span></button>`).join("")}</div>${list.length>200?`<p class="tip">Showing 200 of ${list.length}. Search to narrow.</p>`:""}`
+    :`<div class="empty">${S.allEntries.length?"No boxes match.":"No boxes yet. Import each service's customer list as CSV."}</div>`;
+}
+function renderBadges(){
+  const r=S.mail.filter(m=>m.status==="review").length, u=S.mail.filter(m=>m.status==="routed").length;
+  const br=$("#badgeReview"), bu=$("#badgeRoutes");
+  br.hidden=!r; br.textContent=r; bu.hidden=!u; bu.textContent=u;
+}
+function setTab(t){
+  S.tab=t; ["scan","review","routes","boxes"].forEach(x=>{$("#view-"+x).hidden=x!==t});
+  document.querySelectorAll(".tabs button").forEach(b=>{ if(b.dataset.tab===t) b.setAttribute("aria-current","page"); else b.removeAttribute("aria-current") });
+  window.scrollTo(0,0);
+}
+
+/* ---------- sheets ---------- */
+function openSheet(html){$("#sheetRoot").innerHTML=`<div class="scrim" data-act="close-sheet"></div><div class="sheet" role="dialog" aria-modal="true"><div class="in"><div class="grab"></div>${html}</div></div>`}
+function closeSheet(){$("#sheetRoot").innerHTML=""; S.importDraft=null}
+function openMail(id){
+  const m=S.mail.find(x=>x._id===id); if(!m) return;
+  const th=imgSrc(m); const e=m.svc?findEntry(m.svc,m.box):null;
+  const sameBox=m.svc?S.mail.filter(x=>x.svc===m.svc&&normBox(x.box)===normBox(m.box)&&isToday(x.scannedAt)).length:0;
+  openSheet(`
+    <div class="row"><div class="bigid">${m.mailId?esc(m.mailId):`<span style="color:var(--warn)">Needs a box</span>`}</div><span class="spacer"></span>${m.mailId?`<button class="btn sm" type="button" data-act="copy" data-text="${esc(m.mailId)}">Copy ID</button>`:""}</div>
+    <div class="line2">${chip(m.svc)}${m.box?`<span>Box <span class="boxno">${esc(m.box)}</span></span>`:""}${m.status==="uploaded"?`<span class="pill mute">Uploaded</span>`:m.status==="review"?`<span class="pill warn">Review</span>`:`<span class="pill ok">Ready to upload</span>`}${m.urgent?`<span class="pill bad">Urgent</span>`:""}</div>
+    ${th?`<img class="photo" src="${esc(th)}" alt="Mail piece" data-act="zoom" data-src="${esc(th)}">`:""}
+    <dl class="kv">
+      <dt>Service</dt><dd>${m.svc?esc(SVC[m.svc].name):"Not assigned"}</dd>
+      <dt>Box holders</dt><dd>${esc((e?.names||m.holders||[]).join(", ")||"Not on file")}</dd>
+      ${e?.notes?`<dt>Box notes</dt><dd>${esc(e.notes)}</dd>`:""}
+      <dt>Today at box</dt><dd>${sameBox} piece${sameBox===1?"":"s"}</dd>
+      <dt>Printed name</dt><dd>${esc([m.recipient,m.company].filter(Boolean).join(" · ")||"–")}</dd>
+      <dt>Printed box</dt><dd class="mono">${esc(m.printedBox||"–")}</dd>
+      <dt>Sender</dt><dd>${esc(m.sender||"–")}</dd>
+      <dt>Type</dt><dd>${esc(m.type||"–")}</dd>
+      <dt>How routed</dt><dd>${esc(m.reason||"–")}${m.conf?` (${Math.round(m.conf*100)}%)`:""}</dd>
+      <dt>Scanned</dt><dd>${esc(fmtTime(m.scannedAt))}${m.ms?` · read in ${(m.ms/1000).toFixed(1)} s`:""}</dd>
+    </dl>
+    <div class="row">
+      <button class="btn" type="button" data-act="pick" data-id="${esc(m._id)}">${m.svc?"Reassign":"Pick box"}</button>
+      ${m.svc?`<button class="btn" type="button" data-act="toggle-up" data-id="${esc(m._id)}">${m.status==="uploaded"?"Mark not uploaded":"Mark uploaded"}</button>`:""}
+      <span class="spacer"></span>
+      <button class="btn danger" type="button" data-act="del-mail" data-id="${esc(m._id)}">Delete</button>
+    </div>`);
+}
+function openPicker(id){
+  const m=S.mail.find(x=>x._id===id); if(!m) return;
+  openSheet(`<h3>Assign to a box</h3>
+    <p class="tip">Read: ${esc([m.recipient,m.company].filter(Boolean).join(" · ")||"no name")} · printed box ${esc(m.printedBox||"none")}</p>
+    <input type="search" id="pickQ" placeholder="Search box # or name" value="${esc(m.printedBox||m.recipient||"")}" data-id="${esc(id)}" aria-label="Search boxes">
+    <div class="cands" id="pickResults"></div>
+    <div class="field"><span>Box not in your lists?</span><input id="pickBox" type="text" inputmode="numeric" placeholder="Box #" value="${esc(m.printedBox||"")}"></div>
+    <div class="row">${SVCS.map(s=>`<button class="btn sm" type="button" data-act="pick-raw" data-id="${esc(id)}" data-svc="${s}">${chip(s)}</button>`).join("")}</div>
+    <button class="btn ghost" type="button" data-act="close-sheet">Cancel</button>`);
+  updatePick();
+}
+function updatePick(){
+  const inp=$("#pickQ"); if(!inp) return; const q=inp.value.trim(); const nq=normBox(q); const id=inp.dataset.id;
+  const list=(q?S.allEntries.map(x=>({...x,s:(nq&&x.key===nq)?3:(nq&&x.key.startsWith(nq))?2:bestNameScore([q],x.entry)})).filter(x=>x.s>=0.45).sort((a,b)=>b.s-a.s):S.allEntries.slice()).slice(0,10);
+  $("#pickResults").innerHTML=list.length?list.map(x=>candBtn({svc:x.svc,box:String(x.entry.box),label:(x.entry.names||[]).join(", ")},"assign",id)).join(""):`<div class="empty">No matching boxes.</div>`;
+}
+function openBox(svc,box){
+  const e=svc?findEntry(svc,box):null; const isNew=!e;
+  openSheet(`<h3>${isNew?"Add box":`Box ${esc(e.box)}`}</h3>
+    <form id="boxForm" class="list" data-orig-svc="${esc(svc||"")}" data-orig-box="${esc(e?.box||"")}">
+      <label class="field"><span>Service</span><select id="bfSvc">${SVCS.map(s=>`<option value="${s}" ${s===(svc||"anytime")?"selected":""}>${esc(SVC[s].name)}</option>`).join("")}</select></label>
+      <label class="field"><span>Box / suite number</span><input id="bfBox" type="text" value="${esc(e?.box||"")}" required></label>
+      <label class="field"><span>Names on this box</span><textarea id="bfNames" placeholder="One per line: people and businesses">${esc((e?.names||[]).join("\n"))}</textarea></label>
+      <label class="field"><span>Notes</span><input id="bfNotes" type="text" value="${esc(e?.notes||"")}" placeholder="Plan, forwarding, check handling…"></label>
+      <div class="row"><button class="btn primary" type="submit">Save</button><button class="btn ghost" type="button" data-act="close-sheet">Cancel</button><span class="spacer"></span>${isNew?"":`<button class="btn danger" type="button" data-act="del-box">Delete box</button>`}</div>
+    </form>`);
+}
+function openSettings(){
+  const st=S.settings;
+  openSheet(`<h3>Service settings</h3>
+    <form id="setForm" class="list">
+      <label class="field"><span>Your store's street address</span><input id="sfStreet" type="text" value="${esc(st.storeStreet||"")}" placeholder="e.g. 1200 Market St"><small>Keeps the AI from mistaking your building number for a box number.</small></label>
+      <label class="row" style="font-size:14px"><input type="checkbox" id="sfUnlisted" ${st.routeUnlisted?"checked":""}> Route box matches even when the printed name isn't on that box</label>
+      ${SVCS.map(s=>{const c=st.services?.[s]||{};return `<fieldset style="border:1px solid var(--line);border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:8px"><legend>${chip(s)}</legend>
+        <label class="field"><span>Mail ID prefix</span><input id="sf_${s}_prefix" type="text" value="${esc(c.prefix||SVC[s].prefix)}" maxlength="5"></label>
+        <label class="field"><span>Box number ranges</span><input id="sf_${s}_ranges" type="text" value="${esc(c.ranges||"")}" placeholder="e.g. 1000-1999, 5000-5099"><small>Used when a box isn't in the list yet.</small></label>
+        <label class="field"><span>Address words only this service uses</span><input id="sf_${s}_keywords" type="text" value="${esc(c.keywords||"")}" placeholder="e.g. PMB"><small>Breaks ties when the same box number exists at two services.</small></label>
+        <label class="field"><span>Operator portal link</span><input id="sf_${s}_portal" type="url" value="${esc(c.portal||"")}" placeholder="https://…"></label></fieldset>`}).join("")}
+      <div class="row"><button class="btn primary" type="submit">Save settings</button><button class="btn ghost" type="button" data-act="close-sheet">Cancel</button></div>
+    </form>`);
+}
+
+/* ---------- CSV ---------- */
+function parseCSV(text){
+  text=text.replace(/^﻿/,"");
+  const first=text.split(/\r?\n/)[0]||""; const delim=(first.split("\t").length>first.split(",").length)?"\t":(first.split(";").length>first.split(",").length?";":",");
+  const rows=[]; let row=[],f="",q=false;
+  for(let i=0;i<text.length;i++){const ch=text[i];
+    if(q){if(ch==='"'){if(text[i+1]==='"'){f+='"';i++}else q=false}else f+=ch}
+    else if(ch==='"')q=true; else if(ch===delim){row.push(f);f=""} else if(ch==="\n"){row.push(f);rows.push(row);row=[];f=""} else if(ch!=="\r")f+=ch;
+  }
+  if(f||row.length){row.push(f);rows.push(row)}
+  return rows.filter(r=>r.some(c=>c.trim()));
+}
+function svcFromText(v){v=String(v||"").toLowerCase(); if(/any/.test(v))return "anytime"; if(/ipost/.test(v))return "ipostal"; if(/scan/.test(v))return "postscan"; return null}
+function mapRoster(rows,preset){
+  if(rows.length<2) return {error:"The file has no rows under the header."};
+  const h=rows[0].map(x=>x.toLowerCase().trim());
+  const find=(re,not)=>h.findIndex(x=>re.test(x)&&!(not&&not.test(x)));
+  const iBox=find(/\b(box|suite|ste|pmb|unit|mailbox)\b|box ?#|box ?no/,/name|type|status/);
+  const iFirst=find(/first/), iLast=find(/last/);
+  const iName=h.findIndex((x,i)=>/(name|customer|recipient|addressee|holder)/.test(x)&&i!==iFirst&&i!==iLast&&!/(company|business|user ?name|file|additional|other|secondary|alt)/.test(x));
+  const iCo=find(/company|business|organization/);
+  const iSvc=find(/service|provider|platform|source/);
+  const iNotes=find(/note|plan|comment/);
+  const iExtra=h.map((x,i)=>/(additional|other|secondary|alt).*(name|recipient)|^recipients$/.test(x)?i:-1).filter(i=>i>=0);
+  if(iBox<0) return {error:"Couldn't find a box column. Name one column Box, Suite or PMB."};
+  if(iSvc<0&&!preset) return {error:"Pick which service this list is for."};
+  const groups=new Map(); let skipped=0;
+  for(const r of rows.slice(1)){
+    const box=(r[iBox]||"").trim(); const k=normBox(box); if(!k){skipped++;continue}
+    const svc=(iSvc>=0?svcFromText(r[iSvc]):null)||preset; if(!svc){skipped++;continue}
+    const names=[];
+    if(iFirst>=0||iLast>=0) names.push([r[iFirst]||"",r[iLast]||""].join(" ").trim());
+    if(iName>=0) names.push((r[iName]||"").trim());
+    if(iCo>=0) names.push((r[iCo]||"").trim());
+    for(const i of iExtra) names.push(...String(r[i]||"").split(/[;|\n]/).map(x=>x.trim()));
+    const key=svc+"|"+k; const g=groups.get(key)||{svc,box,names:[],notes:""};
+    for(const n of names) if(n&&!g.names.some(x=>x.toLowerCase()===n.toLowerCase())) g.names.push(n);
+    if(iNotes>=0&&r[iNotes]&&!g.notes) g.notes=r[iNotes].trim().slice(0,140);
+    groups.set(key,g);
+  }
+  const by={anytime:[],ipostal:[],postscan:[]}; for(const g of groups.values()) by[g.svc].push({box:g.box,names:g.names.slice(0,12),notes:g.notes});
+  return {by,skipped};
+}
+function startImport(text){
+  const rows=parseCSV(text);
+  S.importDraft={rows};
+  openSheet(`<h3>Import box list</h3>
+    <p class="tip">${rows.length-1} rows found. Columns: ${esc((rows[0]||[]).slice(0,8).join(", "))}${(rows[0]||[]).length>8?"…":""}</p>
+    <label class="field"><span>This list is for</span><select id="impSvc"><option value="">Use the file's Service column</option>${SVCS.map(s=>`<option value="${s}">${esc(SVC[s].name)}</option>`).join("")}</select></label>
+    <label class="field"><span>Existing boxes for that service</span><select id="impMode"><option value="merge">Merge: update matching boxes, keep the rest</option><option value="replace">Replace: this file becomes the whole list</option></select></label>
+    <div id="impPreview" class="tip"></div>
+    <div class="row"><button class="btn primary" type="button" data-act="import-confirm">Import</button><button class="btn ghost" type="button" data-act="close-sheet">Cancel</button></div>`);
+  updateImportPreview();
+}
+function updateImportPreview(){
+  if(!S.importDraft) return; const r=mapRoster(S.importDraft.rows,$("#impSvc").value||null);
+  $("#impPreview").innerHTML=r.error?`<span style="color:var(--bad)">${esc(r.error)}</span>`:SVCS.filter(s=>r.by[s].length).map(s=>`${chip(s)} ${r.by[s].length} boxes`).join(" &nbsp; ")+(r.skipped?` · ${r.skipped} rows skipped (no box)`:"");
+}
+async function confirmImport(){
+  const r=mapRoster(S.importDraft.rows,$("#impSvc").value||null); if(r.error){toast(r.error);return}
+  const mode=$("#impMode").value; let n=0;
+  try{
+    for(const s of SVCS){ if(!r.by[s].length) continue;
+      let next;
+      if(mode==="replace") next=r.by[s];
+      else{ const m=new Map((S.roster[s]||[]).map(e=>[normBox(e.box),e])); for(const e of r.by[s]) m.set(normBox(e.box),e); next=[...m.values()]; }
+      await store.setRoster(s,next); n+=r.by[s].length;
+    }
+    closeSheet(); toast(`Imported ${n} boxes`);
+  }catch(e){ if(e?.code==="invalid_argument"&&S.canWrite!==false&&JSON.stringify(r.by).length>240000) toast("List too large for one service. Split the file"); else writeFail(e) }
+}
+
+/* ---------- exports ---------- */
+function csvCell(v){v=String(v??"");return /[",\n]/.test(v)?`"${v.replace(/"/g,'""')}"`:v}
+function photoName(m){return `${normBox(m.box)||"nobox"}_${m.mailId}.jpg`}
+function buildCSV(items){
+  const head=["Mail ID","Service","Box","Printed name","Company","Box holders","Sender","Type","Urgent","Scanned","Photo"];
+  return [head,...items.map(m=>[m.mailId,SVC[m.svc]?.name,m.box,m.recipient,m.company,(m.holders||[]).join("; "),m.sender,m.type,m.urgent?"yes":"",new Date(m.scannedAt).toLocaleString(),(S.localBlob.has(m._id)||m.imageId)?photoName(m):""])].map(r=>r.map(csvCell).join(",")).join("\r\n");
+}
+function stamp(){const d=new Date();return d.toISOString().slice(0,10)+"-"+String(d.getHours()).padStart(2,"0")+String(d.getMinutes()).padStart(2,"0")}
+async function saveFile(filename,data){
+  try{await S.downloads.save({filename,data}); toast("Saved "+filename)}
+  catch(e){ if(e?.code!=="declined") toast(e?.code==="host_unavailable"?"This app can't save files. Open the page in a browser":"Couldn't save the file") }
+}
+async function exportZip(svc,btn){
+  const items=routedFor(svc); if(!items.length) return;
+  btn.disabled=true; const label=btn.textContent; btn.textContent="Packing…";
+  try{
+    const zip=new JSZip(); let missing=0;
+    zip.file(`${SVC[svc].short}-list.csv`,buildCSV(items));
+    for(const m of items){
+      let blob=S.localBlob.get(m._id);
+      if(!blob&&m.imageId){try{const r=await fetch("/_blob/"+m.imageId); if(r.ok) blob=await r.blob()}catch{}}
+      if(blob) zip.file(photoName(m),blob); else missing++;
+    }
+    const out=await zip.generateAsync({type:"blob",compression:"STORE"});
+    await saveFile(`${SVC[svc].short}-${stamp()}.zip`,out);
+    if(missing) toast(`${missing} piece${missing>1?"s have":" has"} no photo (logged by box number)`);
+  }finally{btn.disabled=false; btn.textContent=label}
+}
+
+/* ---------- confirm-by-second-tap ---------- */
+function armed(btn,label){
+  if(btn.dataset.armed) return true;
+  btn.dataset.armed="1"; const old=btn.textContent; btn.textContent=label||"Tap again to confirm";
+  setTimeout(()=>{if(btn.isConnected){delete btn.dataset.armed; btn.textContent=old}},3500);
+  return false;
+}
+
+/* ---------- events ---------- */
+document.addEventListener("click",async ev=>{
+  const t=ev.target.closest("[data-tab],[data-act]"); if(!t) return;
+  if(t.dataset.tab){closeSheet(); setTab(t.dataset.tab); return}
+  const a=t.dataset.act, id=t.dataset.id;
+  switch(a){
+    case "close-sheet": closeSheet(); break;
+    case "open-mail": openMail(id); break;
+    case "zoom": { const z=document.createElement("div"); z.className="zoom"; z.innerHTML=`<img src="${esc(t.dataset.src)}" alt="Mail piece, enlarged">`; z.onclick=()=>z.remove(); document.body.appendChild(z);} break;
+    case "copy": try{await navigator.clipboard.writeText(t.dataset.text); toast("Copied "+t.dataset.text)}catch{toast(t.dataset.text)} break;
+    case "assign": closeSheet(); await assign(id,t.dataset.svc,t.dataset.box); break;
+    case "manual-pick": closeSheet(); { const e=findEntry(t.dataset.svc,t.dataset.box); await saveScan({...EMPTY_PIECE,box:t.dataset.box},{status:"routed",svc:t.dataset.svc,box:String(e?.box??t.dataset.box),holders:e?.names||[],reason:"Typed box number",conf:1,candidates:[]},null,0).catch(writeFail); toast(`${SVC[t.dataset.svc].short} box ${t.dataset.box} logged`);} break;
+    case "pick": openPicker(id); break;
+    case "pick-raw": { const b=($("#pickBox").value||"").trim(); if(!normBox(b)){toast("Type the box number first");break} closeSheet(); await assign(id,t.dataset.svc,b);} break;
+    case "reread": reread(id); break;
+    case "del-mail": if(!armed(t,"Tap again to delete")) break; closeSheet(); { const m=S.mail.find(x=>x._id===id); try{await store.delMail(id); if(m?.imageId&&S.assets) S.assets.delete(m.imageId).catch(()=>{}); toast("Deleted")}catch(e){writeFail(e)} } break;
+    case "toggle-up": { const m=S.mail.find(x=>x._id===id); if(!m)break; try{await store.patchMail(id,{status:m.status==="uploaded"?"routed":"uploaded"}); closeSheet()}catch(e){writeFail(e)} } break;
+    case "new-batch": S.batch=newBatchId(); render(); toast("New batch started"); break;
+    case "resume": S.paused=false; S.pauseMsg=""; pump(); break;
+    case "export-csv": await saveFile(`${SVC[t.dataset.svc].short}-${stamp()}.csv`,buildCSV(routedFor(t.dataset.svc))); break;
+    case "export-zip": await exportZip(t.dataset.svc,t); break;
+    case "copy-list": { const items=routedFor(t.dataset.svc); const txt=items.map(m=>[m.mailId,m.box,m.recipient||m.company||(m.holders||[])[0]||""].join("\t")).join("\n"); try{await navigator.clipboard.writeText(txt); toast(`Copied ${items.length} rows`)}catch{toast("Copy isn't allowed here")} } break;
+    case "mark-all": { const items=routedFor(t.dataset.svc); if(!armed(t,`Tap again: mark ${items.length} uploaded`)) break; t.disabled=true; try{for(const m of items) await store.patchMail(m._id,{status:"uploaded"}); toast(`${items.length} marked uploaded`)}catch(e){writeFail(e)} } break;
+    case "cleanup": { if(!armed(t,"Tap again to delete for good")) break; const cutoff=Date.now()-14*864e5; const old=S.mail.filter(m=>m.status==="uploaded"&&m.scannedAt<cutoff); t.disabled=true; try{for(const m of old){await store.delMail(m._id); if(m.imageId&&S.assets) await S.assets.delete(m.imageId).catch(()=>{})} toast(`Cleared ${old.length}`)}catch(e){writeFail(e)} } break;
+    case "box-filter": S.boxFilter=t.dataset.f; renderBoxes(); break;
+    case "open-box": openBox(t.dataset.svc,t.dataset.box); break;
+    case "add-box": openBox(null,null); break;
+    case "del-box": { if(!armed(t,"Tap again to delete box")) break; const f=$("#boxForm"); const svc=f.dataset.origSvc, k=normBox(f.dataset.origBox); try{await store.setRoster(svc,(S.roster[svc]||[]).filter(e=>normBox(e.box)!==k)); closeSheet(); toast("Box deleted")}catch(e){writeFail(e)} } break;
+    case "open-settings": openSettings(); break;
+    case "import-confirm": await confirmImport(); break;
+  }
+});
+document.addEventListener("submit",async ev=>{
+  ev.preventDefault(); const f=ev.target;
+  if(f.id==="manualForm"){const v=$("#manualBox").value.trim(); if(!v)return; $("#manualBox").value=""; await logManual(v); return}
+  if(f.id==="boxForm"){
+    const svc=$("#bfSvc").value, box=$("#bfBox").value.trim(); if(!normBox(box)){toast("Enter a box number");return}
+    const entry={box,names:$("#bfNames").value.split("\n").map(x=>x.trim()).filter(Boolean).slice(0,12),notes:$("#bfNotes").value.trim().slice(0,140)};
+    const oSvc=f.dataset.origSvc, oKey=normBox(f.dataset.origBox);
+    try{
+      if(oSvc&&oSvc!==svc) await store.setRoster(oSvc,(S.roster[oSvc]||[]).filter(e=>normBox(e.box)!==oKey));
+      const base=(S.roster[svc]||[]).filter(e=>normBox(e.box)!==normBox(box)&&!(oSvc===svc&&normBox(e.box)===oKey));
+      await store.setRoster(svc,[...base,entry]); closeSheet(); toast("Box saved");
+    }catch(e){writeFail(e)}
+    return;
+  }
+  if(f.id==="setForm"){
+    const s={storeStreet:$("#sfStreet").value.trim().slice(0,120),routeUnlisted:$("#sfUnlisted").checked,services:{}};
+    for(const v of SVCS){const portal=$(`#sf_${v}_portal`).value.trim(); s.services[v]={prefix:$(`#sf_${v}_prefix`).value.trim().toUpperCase().replace(/[^A-Z0-9]/g,"").slice(0,5)||SVC[v].prefix,ranges:$(`#sf_${v}_ranges`).value.trim().slice(0,200),keywords:$(`#sf_${v}_keywords`).value.trim().slice(0,100),portal:/^https:\/\//.test(portal)?portal.slice(0,300):""}}
+    try{await store.setSettings(s); closeSheet(); toast("Settings saved")}catch(e){writeFail(e)}
+  }
+});
+document.addEventListener("input",ev=>{
+  if(ev.target.id==="boxQuery") renderBoxes();
+  if(ev.target.id==="pickQ") updatePick();
+});
+document.addEventListener("change",async ev=>{
+  const t=ev.target;
+  if(t.id==="snapInput"||t.id==="batchInput"){addFiles(t.files); t.value=""; if(S.tab!=="scan")setTab("scan")}
+  if(t.id==="importInput"){const f=t.files[0]; t.value=""; if(!f)return; if(!S.canWrite){toast("You can't edit box lists here");return} startImport(await f.text())}
+  if(t.id==="impSvc") updateImportPreview();
+});
+document.addEventListener("paste",ev=>{const files=[...(ev.clipboardData?.files||[])]; if(files.length) addFiles(files)});
+document.addEventListener("keydown",ev=>{if(ev.key==="Escape"){document.querySelector(".zoom")?.remove(); closeSheet()}});
+
+/* ---------- boot ---------- */
+function mergeSettings(d){const s=clone(DEFAULT_SETTINGS); if(!d) return s; s.storeStreet=String(d.storeStreet||""); s.routeUnlisted=d.routeUnlisted===true; for(const v of SVCS) Object.assign(s.services[v],d.services?.[v]||{}); return s}
+function subscribe(){
+  const timer=setTimeout(()=>{if(!S.loaded){S.offlineNote="Can't reach saved data yet. New scans will sync when it connects."; renderBanners()}},10000);
+  S.db.doc("config/settings").onSnapshot(snap=>{S.settings=mergeSettings(snap.exists?snap.data():null); render()},dbErr);
+  for(const svc of SVCS) S.db.doc("roster/"+svc).onSnapshot(snap=>{S.roster[svc]=snap.exists?(snap.data().boxes||[]).map(e=>({box:String(e.box??""),names:Array.isArray(e.names)?e.names.map(String):[],notes:String(e.notes||"")})):[]; rebuildIndex(); render()},dbErr);
+  S.db.collection("mail").orderBy("scannedAt","desc").limit(800).onSnapshot(snap=>{
+    S.mail=snap.docs.map(d=>({...d.data(),_id:d.id}));
+    if(!snap.metadata.fromCache&&!S.loaded){S.loaded=true; clearTimeout(timer); if(S.offlineNote.startsWith("Can't reach")) S.offlineNote=""}
+    render();
+  },e=>{clearTimeout(timer); dbErr(e)});
+}
+async function init(){
+  if(!window.claude?.use){ S.roster=clone(EXAMPLE_ROSTER); rebuildIndex(); render(); return }
+  render();
+  const use=n=>window.claude.use(n).catch(()=>null);
+  const [db,sample,assets,downloads,user]=await Promise.all([use("db"),use("sample"),use("assets"),use("downloads"),use("user")]);
+  Object.assign(S,{db,sample,assets,downloads,user});
+  if(!db&&!sample&&!user){ S.roster=clone(EXAMPLE_ROSTER); rebuildIndex(); render(); return }
+  S.mode="live";
+  if(sample){const lim=await sample.limits().catch(()=>null); if(lim?.images){S.aiOn=true; S.maxImages=Math.max(1,Math.min(lim.images.maxCount||1,4))}}
+  if(user){ const w=await user.can("data.write").catch(()=>null); S.canWrite=w??true; S.uid=await user.id().catch(()=>null) }
+  if(db) subscribe(); else { S.roster=clone(EXAMPLE_ROSTER); rebuildIndex() }
+  render();
+}
+init();
+</script>
