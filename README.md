@@ -14,11 +14,24 @@ Live app (private claude.ai artifact): https://claude.ai/artifact/QxxZjQgQRhTsnt
    - Boxes not on any list fall back to per-service box-number ranges you configure.
    - Anything uncertain goes to **Review**, where one tap on a suggested box assigns it.
 4. **Mail ID.** Routed pieces get an ID like `ATM-1125-7KQ2` (service prefix, month and day, 4 random characters with no look-alike characters), shown with the box holders, box notes and today's count for that box.
-5. **Upload.** The Upload tab groups ready pieces by service. Export a `.zip` of cropped photos named `box_mailID.jpg` plus a CSV, upload them in that service's operator portal, then mark them uploaded.
+5. **Upload.** The Upload tab groups ready pieces by service. Export a `.zip` of cropped photos named `box_mailID.jpg` plus a CSV, then upload them in that service's operator portal.
+6. **Pull the service's mail IDs.** Tap **Pull mail IDs**. For each service, the app opens that portal's received-mail page in the Claude desktop app's built-in browser, where you're already signed in, and reads the page text. Claude then matches the portal's rows to your scans by box number, recipient and time order, and saves each service's real mail ID on the piece. You can also type or correct an ID on any piece.
+
+## Why pulling IDs works this way
+
+None of the three services offers an operator API that creates or lists mail items:
+
+- **Anytime Mailbox:** the [Operator API](https://docs.anytimemailbox.com/operator-api/) (v1.2.0) covers renters, mailboxes, authorized recipients and service plans, but has no mail-item endpoints.
+- **PostScan Mail:** the [Developer API](https://github.com/PostScanMail/api-docs) lists items with a `mail_id`, but it uses a customer's own account key, not an operator key.
+- **iPostal1:** has no public API.
+
+So the app reads the IDs from the same portal pages you use, instead of an API.
 
 ## Limits
 
-- None of the three services offers a public operator API, so the app can't push mail into them directly, and the mail ID is this app's own ID, not the one the service assigns. The hand-off is the per-service export.
+- Uploading into the portals is still manual, through the per-service export.
+- **Pull mail IDs** works only when the page is opened in the Claude desktop app by the artifact's owner, and you need to sign in to each portal once in that app's browser. Set each portal's received-mail page in **Service settings**. On a phone, the button is replaced by a note.
+- A piece can only be matched once it appears on the portal page you set, so use a page that shows recent mail.
 - AI reading uses the viewer's own Claude usage, and the first scan asks for permission.
 - Photos are stored with the artifact for Editors and Owners. For other viewers they stay on the device until exported.
 
@@ -39,6 +52,7 @@ Everything is in [`mailroom-router.html`](mailroom-router.html): one file of HTM
 | `assets` | Storing cropped envelope photos |
 | `downloads` | Exporting the per-service `.zip` and `.csv` |
 | `user` | Write permissions and who scanned each piece |
+| `mcp` (`host:claude_browser`: `navigate`, `get_page_text`) | Reading each portal's received-mail page to pull the service's mail IDs |
 
 Opened outside claude.ai, the page runs in preview mode with example boxes and no AI or saving.
 
